@@ -7,3 +7,5 @@ dist/
 build/
 .venv/
 *.egg-info/
+docs/.obsidian/workspace*.json
+docs/.obsidian/cache

@@ -13,6 +13,10 @@ Vos -> claude (Opus): entiende y PLANIFICA (PLAN.md)
          <- reporte corto por tarea; Opus cierra con ver_costos
 ```
 
+## Documentacion
+
+Abri la carpeta `docs/` como vault de Obsidian: notas por agente, herramienta y flujo, diagramas y un mapa en `Mapa.canvas`. Empeza por `00 Inicio`.
+
 ## Instalacion (cualquier PC)
 
 No hace falta tener Python: el instalador usa **uv**, que lo baja solo.

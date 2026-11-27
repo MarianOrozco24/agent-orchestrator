@@ -1,0 +1,202 @@
+{
+ "nodes": [
+  {
+   "id": "vos",
+   "type": "text",
+   "text": "## Vos\n`/orquestar <pedido>`",
+   "x": -160,
+   "y": -640,
+   "width": 320,
+   "height": 90
+  },
+  {
+   "id": "opus",
+   "type": "file",
+   "file": "Agentes/Orquestador (Opus).md",
+   "x": -200,
+   "y": -460,
+   "width": 400,
+   "height": 220
+  },
+  {
+   "id": "gem",
+   "type": "file",
+   "file": "Agentes/Worker de análisis (Gemini).md",
+   "x": -800,
+   "y": -460,
+   "width": 400,
+   "height": 220
+  },
+  {
+   "id": "costos",
+   "type": "file",
+   "file": "Herramientas/ver_costos.md",
+   "x": 400,
+   "y": -460,
+   "width": 400,
+   "height": 180
+  },
+  {
+   "id": "son",
+   "type": "file",
+   "file": "Agentes/Ejecutor de tareas (Sonnet).md",
+   "x": -200,
+   "y": -100,
+   "width": 400,
+   "height": 220
+  },
+  {
+   "id": "dc",
+   "type": "file",
+   "file": "Herramientas/delegar_codigo.md",
+   "x": -800,
+   "y": 260,
+   "width": 400,
+   "height": 200
+  },
+  {
+   "id": "ct",
+   "type": "file",
+   "file": "Herramientas/correr_tests.md",
+   "x": -200,
+   "y": 260,
+   "width": 400,
+   "height": 200
+  },
+  {
+   "id": "da",
+   "type": "file",
+   "file": "Herramientas/delegar_analisis.md",
+   "x": 400,
+   "y": 260,
+   "width": 400,
+   "height": 200
+  },
+  {
+   "id": "ds",
+   "type": "file",
+   "file": "Agentes/Worker de código (DeepSeek).md",
+   "x": -800,
+   "y": 580,
+   "width": 400,
+   "height": 220
+  },
+  {
+   "id": "re",
+   "type": "file",
+   "file": "Flujos/Reintentos y escalado.md",
+   "x": -200,
+   "y": 580,
+   "width": 400,
+   "height": 220
+  },
+  {
+   "id": "fl",
+   "type": "file",
+   "file": "Flujos/Flujo de orquestar.md",
+   "x": 400,
+   "y": -100,
+   "width": 400,
+   "height": 220
+  },
+  {
+   "id": "leg",
+   "type": "text",
+   "text": "**Planificar** = Opus (caro, poco)\n**Ejecutar** = Sonnet (medio)\n**Producir** = DeepSeek / Gemini (barato, mucho)",
+   "x": 400,
+   "y": 580,
+   "width": 400,
+   "height": 130
+  }
+ ],
+ "edges": [
+  {
+   "id": "vos-opus",
+   "fromNode": "vos",
+   "toNode": "opus",
+   "fromSide": "bottom",
+   "toSide": "top",
+   "label": "pedido"
+  },
+  {
+   "id": "opus-gem",
+   "fromNode": "opus",
+   "toNode": "gem",
+   "fromSide": "left",
+   "toSide": "right",
+   "label": "entender proyecto"
+  },
+  {
+   "id": "opus-son",
+   "fromNode": "opus",
+   "toNode": "son",
+   "fromSide": "bottom",
+   "toSide": "top",
+   "label": "1 tarea de PLAN.md"
+  },
+  {
+   "id": "son-opus",
+   "fromNode": "son",
+   "toNode": "opus",
+   "fromSide": "right",
+   "toSide": "right",
+   "label": "reporte 8 líneas"
+  },
+  {
+   "id": "opus-costos",
+   "fromNode": "opus",
+   "toNode": "costos",
+   "fromSide": "right",
+   "toSide": "left",
+   "label": "cierre"
+  },
+  {
+   "id": "son-dc",
+   "fromNode": "son",
+   "toNode": "dc",
+   "fromSide": "bottom",
+   "toSide": "top",
+   "label": "código y tests"
+  },
+  {
+   "id": "son-ct",
+   "fromNode": "son",
+   "toNode": "ct",
+   "fromSide": "bottom",
+   "toSide": "top",
+   "label": "validar"
+  },
+  {
+   "id": "son-da",
+   "fromNode": "son",
+   "toNode": "da",
+   "fromSide": "bottom",
+   "toSide": "top",
+   "label": "dudas de código"
+  },
+  {
+   "id": "dc-ds",
+   "fromNode": "dc",
+   "toNode": "ds",
+   "fromSide": "bottom",
+   "toSide": "top",
+   "label": "flash / pro"
+  },
+  {
+   "id": "da-gem",
+   "fromNode": "da",
+   "toNode": "gem",
+   "fromSide": "right",
+   "toSide": "bottom",
+   "label": "lee archivos"
+  },
+  {
+   "id": "ct-re",
+   "fromNode": "ct",
+   "toNode": "re",
+   "fromSide": "bottom",
+   "toSide": "top",
+   "label": "si fallan"
+  }
+ ]
+}
