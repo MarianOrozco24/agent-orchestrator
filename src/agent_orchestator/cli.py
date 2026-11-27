@@ -146,11 +146,42 @@ def cmd_setup(args) -> int:
         os.environ["OPENROUTER_API_KEY"] = valores["OPENROUTER_API_KEY"]
         rc = cmd_test(args)
 
-    print("\nListo. Para probar:")
-    print("  agent-orchestator demo        (crea ./orq-demo)")
-    print("  cd orq-demo ; claude")
-    print("  /orquestar implementa textutils.py para que pasen los tests")
+    _proximos_pasos()
     return rc
+
+
+def _proximos_pasos() -> None:
+    home = "cd $HOME" if os.name == "nt" else "cd ~"
+    print("""
+============================================================
+ Instalacion terminada. Proximos pasos
+============================================================
+
+ 1. Verifica que este todo bien:
+      agent-orchestator status
+    Tiene que decir "configurada", "instalados" y "registrado".
+
+ 2. Proba con el proyecto demo:
+      {home}
+      agent-orchestator demo
+      cd orq-demo
+      claude
+    Y dentro de Claude Code:
+      /orquestar implementa textutils.py para que pasen los tests
+
+ 3. Usalo en tus proyectos: abri `claude` en la carpeta y pedi:
+      /orquestar <lo que quieras construir o cambiar>
+    Para ver cuanto gastaste en los workers:  /costos
+
+ Tips:
+  - Usa /orquestar para tareas medianas o grandes; para cosas
+    chicas usa claude normal.
+  - Si Claude Code ya estaba abierto, cerralo y abrilo de nuevo
+    para que tome el MCP.
+  - Para cambiar modelos edita {env}
+    y reinicia claude.
+  - Si 'agent-orchestator' no se reconoce, abri una terminal nueva.
+============================================================""".format(home=home, env=config.ENV_FILE))
 
 
 def cmd_test(_args=None) -> int:

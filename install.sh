@@ -27,4 +27,3 @@ if [ -f "${DIR:-}/pyproject.toml" ]; then cd "$DIR"; fi
 # </dev/tty: permite pedir la key aunque el script venga por "curl | bash"
 if [ -r /dev/tty ] && [ ! -t 0 ]; then "$BIN" setup </dev/tty; else "$BIN" setup; fi
 
-echo "Si 'agent-orchestator' no se reconoce, abri una terminal nueva."

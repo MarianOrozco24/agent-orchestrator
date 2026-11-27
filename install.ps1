@@ -25,11 +25,12 @@ else                        { $Source = $RepoZip }
 Write-Host "Instalando desde: $Source"
 uv tool install --force --reinstall --python 3.12 "$Source"
 if ($LASTEXITCODE -ne 0) { throw "Fallo la instalacion con uv." }
-uv tool update-shell 2>&1 | Out-Null
+# update-shell escribe en stderr aunque todo este bien; en PowerShell 5.1 eso cortaria el script
+$prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+try { uv tool update-shell *> $null } catch { } finally { $ErrorActionPreference = $prev }
 
 # 3. Asistente de configuracion
 $Exe = Join-Path ((uv tool dir --bin) | Out-String).Trim() "agent-orchestator.exe"
 if ($Local) { Push-Location $PSScriptRoot }   # permite importar un .env viejo de esta carpeta
 try { & $Exe setup } finally { if ($Local) { Pop-Location } }
 
-Write-Host "`nSi 'agent-orchestator' no se reconoce en esta terminal, abri una nueva." -ForegroundColor Yellow
