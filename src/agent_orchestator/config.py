@@ -16,6 +16,9 @@ DEFAULTS = {
     "MODELO_CODIGO_PRO": "~deepseek/deepseek-pro-latest",
     "MODELO_ANALISIS": "~google/gemini-flash-latest",
     "MAX_CHARS_CONTEXTO": "400000",
+    # Precio API de Claude Opus 5.5 (USD por millon de tokens), para calcular el ahorro
+    "PRECIO_OPUS_ENTRADA": "4",
+    "PRECIO_OPUS_SALIDA": "20",
 }
 
 ENV_TEMPLATE = """# Configuracion de agent-orchestator
@@ -29,6 +32,10 @@ MODELO_ANALISIS={MODELO_ANALISIS}
 
 # Tope de caracteres de contexto por llamada a un worker
 MAX_CHARS_CONTEXTO={MAX_CHARS_CONTEXTO}
+
+# Precio API de Claude Opus (USD por millon de tokens), para estimar el ahorro en /costos
+PRECIO_OPUS_ENTRADA={PRECIO_OPUS_ENTRADA}
+PRECIO_OPUS_SALIDA={PRECIO_OPUS_SALIDA}
 """
 
 

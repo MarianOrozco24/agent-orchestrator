@@ -193,6 +193,8 @@ def cmd_test(_args=None) -> int:
         try:
             texto, reg = server._llamar(perfil, "Responde en una sola linea.",
                                         "Deci 'ok' y tu nombre de modelo.", max_tokens=50)
+            reg["perfil"] = f"test-{perfil}"
+            server._registrar(reg)
             _ok(f"{perfil}: {texto.strip()[:60]}  ->  {server._costo_txt(reg)}")
         except Exception as e:  # noqa: BLE001
             ok = False

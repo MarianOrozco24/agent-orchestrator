@@ -73,6 +73,17 @@ Sin `/orquestar`, Claude Code trabaja normal.
 Actualizar: volver a correr el instalador. Desinstalar del todo:
 `agent-orchestator uninstall --borrar-config` y `uv tool uninstall agent-orchestator`.
 
+## Medir el ahorro
+
+`/costos` (o `agent-orchestator costos`) muestra, ademas del gasto en workers, cuantos tokens de Opus te ahorraste:
+
+- **Salida evitada:** codigo que escribieron los workers en vez de Opus.
+- **Entrada evitada:** archivos que leyo Gemini en vez de Opus (`delegar_analisis`).
+- **Costo de delegar:** lo que Opus si gasto escribiendo la especificacion y leyendo el resultado.
+- **Neto y equivalente en USD** a precio API de Opus (`PRECIO_OPUS_ENTRADA` / `PRECIO_OPUS_SALIDA`), comparado con lo que costaron los workers.
+
+Es una estimacion (~4 caracteres por token) y no cuenta lo que Opus lee al revisar el codigo. Con suscripcion no pagas por token: el ahorro se traduce en que tus limites de uso rinden mas.
+
 ## Configuracion
 
 Archivo `~/.agent-orchestator/.env` (ver `.env.example`):
@@ -83,6 +94,7 @@ Archivo `~/.agent-orchestator/.env` (ver `.env.example`):
 | `MODELO_CODIGO_PRO` | `~deepseek/deepseek-pro-latest` | tareas dificiles |
 | `MODELO_ANALISIS` | `~google/gemini-flash-latest` | leer muchos archivos |
 | `MAX_CHARS_CONTEXTO` | `400000` | tope de contexto por llamada |
+| `PRECIO_OPUS_ENTRADA` / `PRECIO_OPUS_SALIDA` | `4` / `20` | USD por millon de tokens de Opus, para calcular el ahorro |
 
 Cualquier slug de https://openrouter.ai/models sirve. Cambias el archivo y reinicias `claude`.
 

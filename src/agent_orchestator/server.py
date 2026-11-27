@@ -85,8 +85,43 @@ def _llamar(perfil: str, system: str, user: str, max_tokens: int = 16000) -> tup
         "costo_usd": getattr(u, "cost", None),
         "segundos": round(time.time() - t0, 1),
     }
-    _log(registro)
     return texto, registro
+
+
+def _est(texto: str) -> int:
+    """Estimacion de tokens de Claude (~4 caracteres por token)."""
+    return (len(texto) + 3) // 4
+
+
+def _registrar(reg: dict, evitado_out: int = 0, evitado_in: int = 0,
+               extra_out: int = 0, extra_in: int = 0) -> None:
+    """Guarda la llamada con la estimacion de tokens de Opus ahorrados.
+
+    evitado_out: tokens que Opus NO tuvo que escribir (codigo generado por el worker).
+    evitado_in:  tokens que Opus NO tuvo que leer (archivos que leyo el worker).
+    extra_out:   tokens que Opus SI escribio para delegar (la especificacion).
+    extra_in:    tokens que Opus SI leyo de vuelta (el resultado de la herramienta).
+    """
+    reg.update(opus_out_evitado=evitado_out, opus_in_evitado=evitado_in,
+               opus_out_extra=extra_out, opus_in_extra=extra_in)
+    _log(reg)
+
+
+def _ahorro_neto(r: dict) -> tuple[int, int]:
+    """(salida, entrada) netas ahorradas. Registros viejos: se estima con los tokens del worker."""
+    if "opus_out_evitado" in r:
+        return (r["opus_out_evitado"] - r["opus_out_extra"],
+                r["opus_in_evitado"] - r["opus_in_extra"])
+    if r.get("perfil", "").startswith("codigo"):
+        return (r.get("tokens_salida") or 0, 0)
+    if r.get("perfil") == "analisis":
+        return (0, r.get("tokens_entrada") or 0)
+    return (0, 0)
+
+
+def _usd_opus(out_tok: int, in_tok: int) -> float:
+    return (out_tok * float(config.get("PRECIO_OPUS_SALIDA"))
+            + in_tok * float(config.get("PRECIO_OPUS_ENTRADA"))) / 1_000_000
 
 
 def _raiz(raiz_proyecto: str) -> Path:
@@ -150,10 +185,14 @@ def parsear_archivos(texto: str) -> tuple[dict[str, str], str]:
 def _costo_txt(reg: dict) -> str:
     c = reg.get("costo_usd")
     costo = f"USD {c:.5f}" if isinstance(c, (int, float)) else "s/d"
-    return (
+    txt = (
         f"modelo={reg['modelo']} | tokens in/out={reg['tokens_entrada']}/"
         f"{reg['tokens_salida']} | costo={costo} | {reg['segundos']}s"
     )
+    if "opus_out_evitado" in reg:
+        out_n, in_n = _ahorro_neto(reg)
+        txt += f" | ahorro Opus ~{out_n} out / ~{in_n} in tok"
+    return txt
 
 
 SYSTEM_CODIGO = """Sos un programador senior que ejecuta UNA tarea concreta asignada por un orquestador.
@@ -225,14 +264,18 @@ def delegar_codigo(
 
     texto, reg = _llamar(perfil, SYSTEM_CODIGO, "\n".join(partes))
     archivos, notas = parsear_archivos(texto)
+    # Lo que Opus escribio para delegar (argumentos de la herramienta)
+    spec = tarea + json.dumps([archivos_salida, archivos_contexto, raiz_proyecto, dificultad])
 
     if not archivos:
-        return (
+        resultado = (
             "ERROR: el worker no devolvio archivos en el formato esperado.\n"
-            f"{_costo_txt(reg)}\nRespuesta (recortada):\n{texto[:800]}"
+            f"Respuesta (recortada):\n{texto[:800]}"
         )
+        _registrar(reg, extra_out=_est(spec), extra_in=_est(resultado))
+        return f"{_costo_txt(reg)}\n{resultado}"
 
-    escritos, rechazados = [], []
+    escritos, rechazados, codigo_escrito = [], [], ""
     for rel, contenido in archivos.items():
         rel_norm = _norm(rel)
         if rel_norm not in permitidos:
@@ -243,8 +286,9 @@ def delegar_codigo(
         with open(p, "w", encoding="utf-8", newline="") as f:
             f.write(contenido)
         escritos.append(f"{rel_norm} ({contenido.count(chr(10))} lineas)")
+        codigo_escrito += contenido
 
-    salida = ["OK" if escritos else "SIN CAMBIOS", _costo_txt(reg)]
+    salida = ["OK" if escritos else "SIN CAMBIOS", "{COSTO}"]
     salida.append("Escritos: " + (", ".join(escritos) or "ninguno"))
     if rechazados:
         salida.append("Rechazados (fuera de archivos_salida): " + ", ".join(rechazados))
@@ -253,7 +297,10 @@ def delegar_codigo(
         salida.append("No devueltos por el worker: " + ", ".join(sorted(faltantes)))
     if notas:
         salida.append("Notas del worker:\n" + notas)
-    return "\n".join(salida)
+    resultado = "\n".join(salida)
+    _registrar(reg, evitado_out=_est(codigo_escrito),
+               extra_out=_est(spec), extra_in=_est(resultado) + 40)
+    return resultado.replace("{COSTO}", _costo_txt(reg), 1)
 
 
 @mcp.tool()
@@ -308,7 +355,11 @@ def delegar_analisis(
     user = f"# Pregunta\n{pregunta}\n\n# Archivos\n" + "\n".join(bloques)
     texto, reg = _llamar("analisis", system, user, max_tokens=8000)
     extra = f"\n(Omitidos: {', '.join(omitidos[:20])})" if omitidos else ""
-    return f"{_costo_txt(reg)} | archivos leidos={len(bloques)}{extra}\n\n{texto}"
+    spec = pregunta + json.dumps([archivos, patrones_glob, raiz_proyecto])
+    cuerpo = f"archivos leidos={len(bloques)}{extra}\n\n{texto}"
+    _registrar(reg, evitado_in=_est("".join(bloques)),
+               extra_out=_est(spec), extra_in=_est(cuerpo) + 40)
+    return f"{_costo_txt(reg)} | {cuerpo}"
 
 
 @mcp.tool()
@@ -329,7 +380,27 @@ def ver_costos(ultimos: int = 10) -> str:
         lineas.append(
             f"- {modelo}: {m['llamadas']} llamadas, {m['in']}/{m['out']} tokens, USD {m['usd']:.4f}"
         )
-    lineas.append(f"TOTAL: USD {sum(m['usd'] for m in por_modelo.values()):.4f}")
+    gasto = sum(m["usd"] for m in por_modelo.values())
+    lineas.append(f"TOTAL workers: USD {gasto:.4f}")
+
+    # --- ahorro de Claude ---
+    ev_out = sum(r.get("opus_out_evitado", _ahorro_neto(r)[0]) for r in regs)
+    ev_in = sum(r.get("opus_in_evitado", _ahorro_neto(r)[1]) for r in regs)
+    ex_out = sum(r.get("opus_out_extra", 0) for r in regs)
+    ex_in = sum(r.get("opus_in_extra", 0) for r in regs)
+    neto_out, neto_in = ev_out - ex_out, ev_in - ex_in
+    usd_opus = _usd_opus(neto_out, neto_in)
+    lineas += [
+        "",
+        "Ahorro estimado de Claude (Opus):",
+        f"- Salida evitada:  {ev_out:>9,} tok  (codigo que escribieron los workers)",
+        f"- Entrada evitada: {ev_in:>9,} tok  (archivos que leyeron los workers)",
+        f"- Costo de delegar: +{ex_out:,} salida / +{ex_in:,} entrada (specs y resultados)",
+        f"- NETO: {neto_out:,} tok de salida y {neto_in:,} de entrada",
+        f"- Equivalente a precio API de Opus: USD {usd_opus:.4f}  vs  workers USD {gasto:.4f}"
+        f"  ->  ahorro neto USD {usd_opus - gasto:.4f}",
+        "  (estimado: ~4 caracteres por token; no incluye lo que Opus lee al revisar el codigo)",
+    ]
     lineas.append(f"\nUltimas {min(ultimos, len(regs))}:")
     for r in regs[-ultimos:]:
         lineas.append(f"- {r['fecha']} [{r['perfil']}] {_costo_txt(r)}")

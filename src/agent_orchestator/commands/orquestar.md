@@ -40,7 +40,8 @@ El codigo de implementacion lo escriben los workers del servidor MCP `workers`.
    cosas fuera de alcance, consistencia con el resto del proyecto.
 
 7. **Cerrar.** Marca las tareas en `PLAN.md` y da un resumen corto: que se hizo,
-   resultado de los tests, costo de los workers (`ver_costos`) y pendientes.
+   resultado de los tests, costo de los workers y ahorro estimado de Opus
+   (`ver_costos`, mostra solo el bloque de esta tarea si se puede) y pendientes.
 
 ## Excepciones
 - Cambios triviales (1 a 3 lineas, un typo, un import): hacelos vos directo.
