@@ -29,7 +29,10 @@ El codigo de implementacion lo escriben los workers del servidor MCP `workers`.
      estilo, librerias permitidas). El worker NO ve esta conversacion.
    - `archivos_salida`: exactamente los archivos que puede escribir.
    - `archivos_contexto`: el minimo necesario (tests, interfaces, modelos relacionados).
-   - `dificultad`: "normal" por defecto; "alta" solo para logica realmente compleja.
+   - `dificultad`: SIEMPRE "normal" en el primer intento. "alta" (modelo pro, ~8x mas
+     caro) solo como escalado, despues de 2 fallos con flash; el servidor lo hace cumplir.
+   - Tareas de 1 a 3 archivos por llamada. Si la respuesta vuelve "CORTADA", dividi la
+     tarea en llamadas con menos archivos.
    Tareas independientes podes delegarlas en paralelo.
 
 5. **Validar.** Corre tests / linter del proyecto. Si fallan, volve a delegar la misma

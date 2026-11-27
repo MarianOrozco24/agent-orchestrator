@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from mcp.server.mcpserver import MCPServer
-from openai import OpenAI
+from openai import BadRequestError, OpenAI
 
 from agent_orchestator import config
 
@@ -31,6 +31,10 @@ MODELOS = {
     "analisis": config.get("MODELO_ANALISIS"),
 }
 MAX_CHARS_CONTEXTO = int(config.get("MAX_CHARS_CONTEXTO"))
+MAX_TOKENS_SALIDA = int(config.get("MAX_TOKENS_SALIDA"))
+PERMITIR_PRO = config.get("PERMITIR_PRO").strip().lower() in ("1", "true", "si", "yes")
+INTENTOS_FLASH_ANTES_DE_PRO = 2
+_intentos: dict[tuple, int] = {}  # (raiz, archivos_salida) -> llamadas con flash
 MAX_BYTES_ARCHIVO = 300_000  # archivos mas grandes se saltean en el analisis
 LOG_COSTOS = config.LOG_COSTOS
 
@@ -61,19 +65,31 @@ def _log(registro: dict) -> None:
         f.write(json.dumps(registro, ensure_ascii=False) + "\n")
 
 
-def _llamar(perfil: str, system: str, user: str, max_tokens: int = 16000) -> tuple[str, dict]:
+def _llamar(perfil: str, system: str, user: str, max_tokens: int | None = None) -> tuple[str, dict]:
     modelo = MODELOS[perfil]
     t0 = time.time()
-    resp = _get_cliente().chat.completions.create(
-        model=modelo,
-        messages=[
-            {"role": "system", "content": system},
-            {"role": "user", "content": user},
-        ],
-        max_tokens=max_tokens,
-        temperature=0.2,
-        extra_body={"usage": {"include": True}},
-    )
+    tope = max_tokens or MAX_TOKENS_SALIDA
+
+    def _pedir(tope_tokens: int):
+        return _get_cliente().chat.completions.create(
+            model=modelo,
+            messages=[
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            max_tokens=tope_tokens,
+            temperature=0.2,
+            extra_body={"usage": {"include": True}},
+        )
+
+    try:
+        resp = _pedir(tope)
+    except BadRequestError as e:
+        # Si el modelo no acepta un tope tan alto, reintenta una vez con 16000
+        if tope > 16000 and "token" in str(e).lower():
+            resp = _pedir(16000)
+        else:
+            raise
     texto = (resp.choices[0].message.content or "").replace("\r\n", "\n")
     u = resp.usage
     registro = {
@@ -84,6 +100,7 @@ def _llamar(perfil: str, system: str, user: str, max_tokens: int = 16000) -> tup
         "tokens_salida": getattr(u, "completion_tokens", None),
         "costo_usd": getattr(u, "cost", None),
         "segundos": round(time.time() - t0, 1),
+        "cortada": resp.choices[0].finish_reason == "length",
     }
     return texto, registro
 
@@ -228,13 +245,25 @@ def delegar_codigo(
             restricciones, casos borde y, si es un reintento, el error exacto de los tests.
         archivos_salida: rutas relativas que el worker puede crear/reescribir (las unicas que se escriben).
         archivos_contexto: rutas relativas de solo lectura que el worker necesita ver (tests, interfaces, etc).
-        dificultad: "normal" (modelo flash, muy barato) o "alta" (modelo pro, para logica compleja).
+        dificultad: "normal" (flash, muy barato) o "alta" (pro, ~8x mas caro). "alta" solo se
+            acepta despues de 2 intentos fallidos con flash sobre los mismos archivos_salida;
+            antes de eso se usa flash igual. Puede estar deshabilitado con PERMITIR_PRO=false.
 
     Devuelve un resumen: archivos escritos, notas del worker y costo. No devuelve el codigo:
     revisalo leyendo los archivos o con git diff.
     """
     raiz = _raiz(raiz_proyecto)
-    perfil = "codigo_pro" if dificultad == "alta" else "codigo"
+    clave = (str(raiz), tuple(sorted(_norm(r) for r in archivos_salida)))
+    previos = _intentos.get(clave, 0)
+    aviso_pro = ""
+    if dificultad == "alta" and not PERMITIR_PRO:
+        aviso_pro = "AVISO: modelo pro deshabilitado (PERMITIR_PRO=false); se uso flash."
+    elif dificultad == "alta" and previos < INTENTOS_FLASH_ANTES_DE_PRO:
+        aviso_pro = (f"AVISO: el pro solo se habilita despues de {INTENTOS_FLASH_ANTES_DE_PRO} "
+                     f"intentos con flash sobre estos archivos (llevas {previos}); se uso flash.")
+    perfil = "codigo_pro" if dificultad == "alta" and not aviso_pro else "codigo"
+    if perfil == "codigo":
+        _intentos[clave] = previos + 1
     permitidos = {_norm(r) for r in archivos_salida}
     if not permitidos:
         return "ERROR: archivos_salida no puede estar vacio."
@@ -268,10 +297,16 @@ def delegar_codigo(
     spec = tarea + json.dumps([archivos_salida, archivos_contexto, raiz_proyecto, dificultad])
 
     if not archivos:
-        resultado = (
-            "ERROR: el worker no devolvio archivos en el formato esperado.\n"
-            f"Respuesta (recortada):\n{texto[:800]}"
-        )
+        if reg["cortada"]:
+            resultado = (f"ERROR: RESPUESTA CORTADA en el tope de {MAX_TOKENS_SALIDA} tokens, "
+                         "no se escribio nada. Dividi la tarea en menos archivos por llamada.")
+        else:
+            resultado = (
+                "ERROR: el worker no devolvio archivos en el formato esperado.\n"
+                f"Respuesta (recortada):\n{texto[:800]}"
+            )
+        if aviso_pro:
+            resultado += "\n" + aviso_pro
         _registrar(reg, extra_out=_est(spec), extra_in=_est(resultado))
         return f"{_costo_txt(reg)}\n{resultado}"
 
@@ -297,6 +332,12 @@ def delegar_codigo(
         salida.append("No devueltos por el worker: " + ", ".join(sorted(faltantes)))
     if notas:
         salida.append("Notas del worker:\n" + notas)
+    if reg["cortada"]:
+        salida.append(f"RESPUESTA CORTADA: el worker llego al tope de {MAX_TOKENS_SALIDA} tokens de salida. "
+            "Los archivos incompletos NO se escribieron. Dividi la tarea en menos archivos "
+            "por llamada (o subi MAX_TOKENS_SALIDA).")
+    if aviso_pro:
+        salida.append(aviso_pro)
     resultado = "\n".join(salida)
     _registrar(reg, evitado_out=_est(codigo_escrito),
                extra_out=_est(spec), extra_in=_est(resultado) + 40)
@@ -353,7 +394,9 @@ def delegar_analisis(
         "archivos, decilo. Respuesta breve y estructurada."
     )
     user = f"# Pregunta\n{pregunta}\n\n# Archivos\n" + "\n".join(bloques)
-    texto, reg = _llamar("analisis", system, user, max_tokens=8000)
+    texto, reg = _llamar("analisis", system, user)
+    if reg["cortada"]:
+        texto += "\n\n[RESPUESTA CORTADA por el tope de tokens: hace una pregunta mas acotada]"
     extra = f"\n(Omitidos: {', '.join(omitidos[:20])})" if omitidos else ""
     spec = pregunta + json.dumps([archivos, patrones_glob, raiz_proyecto])
     cuerpo = f"archivos leidos={len(bloques)}{extra}\n\n{texto}"

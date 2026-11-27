@@ -5,7 +5,7 @@ Modelos baratos via **OpenRouter** como **workers**: escriben el codigo.
 
 ```
 Vos -> claude (CLI, Opus con tu suscripcion)
-         |-- delegar_codigo    -> DeepSeek Flash (o Pro si dificultad="alta")
+         |-- delegar_codigo    -> DeepSeek Flash (Pro solo tras 2 fallos con Flash)
          |-- delegar_analisis  -> Gemini Flash (mucho contexto)
          |-- ver_costos        -> tokens y USD gastados
          '-- corre tests y revisa
@@ -94,6 +94,8 @@ Archivo `~/.agent-orchestator/.env` (ver `.env.example`):
 | `MODELO_CODIGO_PRO` | `~deepseek/deepseek-pro-latest` | tareas dificiles |
 | `MODELO_ANALISIS` | `~google/gemini-flash-latest` | leer muchos archivos |
 | `MAX_CHARS_CONTEXTO` | `400000` | tope de contexto por llamada |
+| `MAX_TOKENS_SALIDA` | `32000` | tope de salida por llamada (si el modelo no lo acepta, reintenta con 16000) |
+| `PERMITIR_PRO` | `true` | `false` = nunca usar el modelo pro |
 | `PRECIO_OPUS_ENTRADA` / `PRECIO_OPUS_SALIDA` | `4` / `20` | USD por millon de tokens de Opus, para calcular el ahorro |
 
 Cualquier slug de https://openrouter.ai/models sirve. Cambias el archivo y reinicias `claude`.
