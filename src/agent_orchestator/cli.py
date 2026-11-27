@@ -15,6 +15,8 @@ from agent_orchestator import __version__, config
 MCP_NOMBRE = "workers"
 CLAUDE_CMDS = Path.home() / ".claude" / "commands"
 COMANDOS = ["orquestar.md", "costos.md"]
+CLAUDE_AGENTS = Path.home() / ".claude" / "agents"
+AGENTES = ["ejecutor-tareas.md"]
 
 
 def _ok(t): print(f"  [OK] {t}")
@@ -120,11 +122,15 @@ def cmd_setup(args) -> int:
     _ok(f"Guardada en {config.ENV_FILE}")
 
     # 2. comandos /orquestar y /costos
-    _paso("2/4 Comandos de Claude Code")
+    _paso("2/4 Comandos y subagente de Claude Code")
     CLAUDE_CMDS.mkdir(parents=True, exist_ok=True)
     for nombre in COMANDOS:
         shutil.copy2(config.PKG_DIR / "commands" / nombre, CLAUDE_CMDS / nombre)
     _ok(f"/orquestar y /costos copiados a {CLAUDE_CMDS}")
+    CLAUDE_AGENTS.mkdir(parents=True, exist_ok=True)
+    for nombre in AGENTES:
+        shutil.copy2(config.PKG_DIR / "agents" / nombre, CLAUDE_AGENTS / nombre)
+    _ok(f"Subagente ejecutor-tareas (Sonnet) copiado a {CLAUDE_AGENTS}")
 
     # 3. MCP
     _paso("3/4 Servidor MCP en Claude Code")
@@ -212,6 +218,8 @@ def cmd_status(_args) -> int:
         print(f"  {k + ':':<18} {datos.get(k) or config.DEFAULTS[k]}")
     cmds = all((CLAUDE_CMDS / n).exists() for n in COMANDOS)
     print(f"  Comandos:      {'instalados' if cmds else 'FALTAN'} ({CLAUDE_CMDS})")
+    ags = all((CLAUDE_AGENTS / n).exists() for n in AGENTES)
+    print(f"  Subagente:     {'instalado' if ags else 'FALTA'} ({CLAUDE_AGENTS})")
     claude = _claude()
     if not claude:
         print("  Claude Code:   NO encontrado")
@@ -249,7 +257,9 @@ def cmd_uninstall(args) -> int:
         _ok("MCP 'workers' quitado de Claude Code.")
     for nombre in COMANDOS:
         (CLAUDE_CMDS / nombre).unlink(missing_ok=True)
-    _ok("Comandos /orquestar y /costos quitados.")
+    for nombre in AGENTES:
+        (CLAUDE_AGENTS / nombre).unlink(missing_ok=True)
+    _ok("Comandos /orquestar y /costos y subagente ejecutor-tareas quitados.")
     if args.borrar_config:
         shutil.rmtree(config.APP_HOME, ignore_errors=True)
         _ok(f"Borrada la configuracion {config.APP_HOME}")

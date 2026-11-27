@@ -1,51 +1,43 @@
 ---
-description: Orquesta un pedido - Opus planifica y revisa, workers baratos (DeepSeek/Gemini) escriben el codigo, los tests validan
+description: Orquesta un pedido - Opus planifica; un subagente (Sonnet) ejecuta cada tarea con workers baratos, tests y revision liviana
 argument-hint: <que queres construir o cambiar>
 ---
 
 Pedido: $ARGUMENTS
 
-En esta tarea sos el **ORQUESTADOR**. Tu trabajo es pensar, planificar, delegar y revisar.
-El codigo de implementacion lo escriben los workers del servidor MCP `workers`.
+Sos el **ORQUESTADOR**. Tu trabajo es **planificar y coordinar**, gastando lo minimo.
+La ejecucion (codigo, tests, reintentos, revision) la hace el subagente `ejecutor-tareas`.
+
+## Reglas de ahorro (obligatorias)
+- No leas archivos de implementacion ni salidas de tests. Para entender el proyecto usa
+  `delegar_analisis` (Gemini) con preguntas concretas.
+- No escribas codigo ni tests vos. No corras tests vos.
+- Sin narracion: no anuncies cada paso. Mensajes cortos.
 
 ## Flujo
+1. **Entender.** Lo minimo para planificar: estructura (`delegar_analisis` o un listado
+   de carpetas) y lo que el pedido toque. Si es ambiguo, hace 1 a 3 preguntas y frena.
 
-1. **Entender.** Lee solo lo necesario del proyecto. Si el proyecto es grande, usa
-   `delegar_analisis` (Gemini) en vez de leer todo vos. Si el pedido es ambiguo,
-   hace 1 a 3 preguntas antes de seguir.
+2. **Planificar (tu parte central).** Escribi `PLAN.md` en la raiz. Por tarea:
+   - Objetivo (1-2 lineas) y especificacion precisa: firmas, comportamiento, casos borde,
+     restricciones, librerias permitidas.
+   - Archivos de salida (1 a 3) y archivos de contexto.
+   - Criterio de aceptacion: que tests tienen que existir y pasar.
+   - Dependencias con otras tareas.
+   Mostra un resumen del plan en pocas lineas y segui (frena a pedir OK solo si el cambio
+   es grande o destructivo).
 
-2. **Planificar.** Escribi o actualiza `PLAN.md` en la raiz con tareas numeradas.
-   Cada tarea: objetivo, archivos de salida, archivos de contexto, criterio de
-   aceptacion (que test la valida). Tareas chicas: idealmente 1 a 3 archivos cada una.
-   Mostra un resumen corto del plan y segui (solo frena a pedir OK si el cambio es
-   grande o destructivo).
+3. **Ejecutar.** Por cada tarea lanza el subagente `ejecutor-tareas` pasandole la ruta
+   ABSOLUTA del proyecto y el bloque de la tarea. Tareas independientes: lanzalas en
+   paralelo. Respeta el orden de las dependientes.
 
-3. **Tests como especificacion.** Si la tarea no tiene tests, escribilos vos (cortos y
-   precisos): son el contrato que el worker tiene que cumplir.
+4. **Coordinar.** Con cada reporte:
+   - OK: marca la tarea en `PLAN.md`.
+   - BLOQUEADA: decidi vos (re-especificar la tarea, partirla o cambiar el enfoque) y
+     relanza el subagente. Solo en ese caso podes leer los archivos puntuales del problema.
 
-4. **Delegar.** Para cada tarea llama `delegar_codigo` con:
-   - `raiz_proyecto`: ruta ABSOLUTA del directorio de trabajo actual.
-   - `tarea`: especificacion autosuficiente (firmas, comportamiento, casos borde,
-     estilo, librerias permitidas). El worker NO ve esta conversacion.
-   - `archivos_salida`: exactamente los archivos que puede escribir.
-   - `archivos_contexto`: el minimo necesario (tests, interfaces, modelos relacionados).
-   - `dificultad`: SIEMPRE "normal" en el primer intento. "alta" (modelo pro, ~8x mas
-     caro) solo como escalado, despues de 2 fallos con flash; el servidor lo hace cumplir.
-   - Tareas de 1 a 3 archivos por llamada. Si la respuesta vuelve "CORTADA", dividi la
-     tarea en llamadas con menos archivos.
-   Tareas independientes podes delegarlas en paralelo.
+5. **Cerrar.** Llama `ver_costos` y da un resumen de maximo 10 lineas: tareas OK/bloqueadas,
+   tests, costo de los workers, ahorro estimado y pendientes.
 
-5. **Validar.** Corre tests / linter del proyecto. Si fallan, volve a delegar la misma
-   tarea incluyendo el error EXACTO y que corregir. Maximo 3 intentos por tarea; al
-   tercer fallo resolvelo vos y anotalo en el resumen.
-
-6. **Revisar.** Lee lo que escribio el worker (archivo o `git diff`): bugs, seguridad,
-   cosas fuera de alcance, consistencia con el resto del proyecto.
-
-7. **Cerrar.** Marca las tareas en `PLAN.md` y da un resumen corto: que se hizo,
-   resultado de los tests, costo de los workers y ahorro estimado de Opus
-   (`ver_costos`, mostra solo el bloque de esta tarea si se puede) y pendientes.
-
-## Excepciones
-- Cambios triviales (1 a 3 lineas, un typo, un import): hacelos vos directo.
-- Si el servidor `workers` no responde o falla la API key, avisame y no sigas a ciegas.
+## Excepcion
+Cambios triviales (1 a 3 lineas): hacelos vos directo, sin plan ni subagente.

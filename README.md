@@ -4,11 +4,13 @@ Claude Code (Opus) como **orquestador**: planifica, delega y revisa.
 Modelos baratos via **OpenRouter** como **workers**: escriben el codigo.
 
 ```
-Vos -> claude (CLI, Opus con tu suscripcion)
-         |-- delegar_codigo    -> DeepSeek Flash (Pro solo tras 2 fallos con Flash)
-         |-- delegar_analisis  -> Gemini Flash (mucho contexto)
-         |-- ver_costos        -> tokens y USD gastados
-         '-- corre tests y revisa
+Vos -> claude (Opus): entiende y PLANIFICA (PLAN.md)
+         '-- subagente ejecutor-tareas (Sonnet), una por tarea, en paralelo si se puede
+               |-- delegar_codigo    -> DeepSeek Flash (Pro solo tras 2 fallos)
+               |-- delegar_analisis  -> Gemini Flash (mucho contexto)
+               |-- correr_tests      -> corre tests y devuelve solo el resumen
+               '-- revision liviana  -> diff --stat + tests (codigo completo solo si hace falta)
+         <- reporte corto por tarea; Opus cierra con ver_costos
 ```
 
 ## Instalacion (cualquier PC)
@@ -39,6 +41,7 @@ El instalador:
 3. corre el asistente `agent-orchestator setup`, que:
    - te pide la API key de OpenRouter (https://openrouter.ai/keys) y la guarda en `~/.agent-orchestator/.env`,
    - copia los comandos `/orquestar` y `/costos` a `~/.claude/commands`,
+   - copia el subagente `ejecutor-tareas` (Sonnet) a `~/.claude/agents`,
    - registra el MCP `workers` en Claude Code (sirve en todos tus proyectos),
    - prueba la conexion con los modelos.
 
@@ -110,6 +113,7 @@ src/agent_orchestator/
   cli.py                          comando agent-orchestator
   config.py                       rutas y defaults
   commands/                       /orquestar y /costos para Claude Code
+  agents/                         subagente ejecutor-tareas (model: sonnet; cambialo a haiku si queres)
   demo/                           proyecto de prueba
 ```
 

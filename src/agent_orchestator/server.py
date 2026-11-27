@@ -13,6 +13,7 @@ import glob as globmod
 import json
 import os
 import re
+import subprocess
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -403,6 +404,87 @@ def delegar_analisis(
     _registrar(reg, evitado_in=_est("".join(bloques)),
                extra_out=_est(spec), extra_in=_est(cuerpo) + 40)
     return f"{_costo_txt(reg)} | {cuerpo}"
+
+
+@mcp.tool()
+def correr_tests(raiz_proyecto: str, comando: str | None = None, timeout_seg: int = 600) -> str:
+    """Corre los tests del proyecto y devuelve SOLO un resumen corto (no la salida completa).
+
+    Args:
+        raiz_proyecto: ruta ABSOLUTA de la carpeta del proyecto.
+        comando: comando de tests. Si se omite, se detecta (pytest / npm test / go test / cargo test).
+            Solo se aceptan comandos que empiecen con un runner de tests conocido.
+        timeout_seg: tiempo maximo de ejecucion.
+
+    Devuelve: PASARON / FALLARON, la linea de resumen y, si falla, los errores clave
+    (recortados). Usalo en vez de correr los tests con Bash para ahorrar contexto.
+    """
+    raiz = _raiz(raiz_proyecto)
+    cmd = (comando or _detectar_tests(raiz) or "").strip()
+    if not cmd:
+        return "ERROR: no detecte como correr los tests. Pasa `comando` (ej. 'python -m pytest')."
+    if re.search(r"[;&|`$<>\n]", cmd):
+        return "ERROR: el comando no puede encadenar ni redirigir (; & | ` $ < >). Pasa un solo comando de tests."
+    if not cmd.lower().startswith(_PREFIJOS_TESTS):
+        return ("ERROR: comando no permitido por seguridad. Debe empezar con: "
+                + ", ".join(_PREFIJOS_TESTS) + ". (Agrega otros en TESTS_PREFIJOS_EXTRA)")
+    t0 = time.time()
+    try:
+        r = subprocess.run(cmd, shell=True, cwd=raiz, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=timeout_seg)
+    except subprocess.TimeoutExpired:
+        return f"FALLARON: timeout de {timeout_seg}s con `{cmd}`."
+    salida = ((r.stdout or "") + "\n" + (r.stderr or "")).replace("\r\n", "\n")
+    resumen = _resumir_tests(salida, r.returncode)
+    estado = "PASARON" if r.returncode == 0 else f"FALLARON (exit {r.returncode})"
+    texto = f"{estado} | `{cmd}` | {round(time.time() - t0, 1)}s\n{resumen}"
+    _registrar(
+        {"fecha": datetime.now(timezone.utc).isoformat(timespec="seconds"), "perfil": "tests",
+         "modelo": "local-tests", "tokens_entrada": 0, "tokens_salida": 0, "costo_usd": 0.0,
+         "segundos": round(time.time() - t0, 1), "cortada": False},
+        evitado_in=max(0, _est(salida) - _est(texto)),
+    )
+    return texto
+
+
+_PREFIJOS_TESTS = tuple(
+    ["pytest", "python -m pytest", "python3 -m pytest", "py -m pytest", "uv run pytest",
+     "poetry run pytest", "npm test", "npm run test", "pnpm test", "yarn test", "npx vitest",
+     "npx jest", "go test", "cargo test", "dbt test", "dbt build", "ruff", "python -m unittest"]
+    + [x.strip().lower() for x in os.getenv("TESTS_PREFIJOS_EXTRA", "").split(",") if x.strip()]
+)
+
+
+def _detectar_tests(raiz: Path) -> str | None:
+    if any((raiz / f).exists() for f in ("pytest.ini", "conftest.py", "tests", "test")) or \
+            "pytest" in ((raiz / "pyproject.toml").read_text(encoding="utf-8", errors="replace")
+                         if (raiz / "pyproject.toml").exists() else ""):
+        py = "python" if os.name == "nt" else "python3"
+        return f"{py} -m pytest -q --tb=short -p no:cacheprovider"
+    if (raiz / "package.json").exists():
+        return "npm test --silent"
+    if (raiz / "go.mod").exists():
+        return "go test ./..."
+    if (raiz / "Cargo.toml").exists():
+        return "cargo test -q"
+    return None
+
+
+def _resumir_tests(salida: str, codigo: int, max_chars: int = 2500) -> str:
+    lineas = [l for l in salida.splitlines() if l.strip()]
+    # linea de resumen tipica (pytest: "3 failed, 10 passed in 0.5s"; jest/go/cargo similares)
+    resumen = next((l.strip(" =") for l in reversed(lineas)
+                    if re.search(r"\b(passed|failed|error|ok|FAIL|PASS|tests?)\b", l)), "")
+    if codigo == 0:
+        return resumen or "(sin linea de resumen)"
+    claves = [l for l in lineas if re.match(
+        r"^(FAILED|ERROR|E\s|>\s|FAIL|---\s*FAIL|.*Error:|.*error\[|.*assert)", l.strip())]
+    if not claves:  # sin patron conocido: ultimas lineas
+        claves = lineas[-30:]
+    cuerpo = "\n".join(claves)
+    if len(cuerpo) > max_chars:
+        cuerpo = cuerpo[:max_chars] + "\n... (recortado)"
+    return f"{resumen}\n{cuerpo}".strip()
 
 
 @mcp.tool()
