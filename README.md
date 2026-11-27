@@ -1,0 +1,105 @@
+# agent-orchestator
+
+Claude Code (Opus) como **orquestador**: planifica, delega y revisa.
+Modelos baratos via **OpenRouter** como **workers**: escriben el codigo.
+
+```
+Vos -> claude (CLI, Opus con tu suscripcion)
+         |-- delegar_codigo    -> DeepSeek Flash (o Pro si dificultad="alta")
+         |-- delegar_analisis  -> Gemini Flash (mucho contexto)
+         |-- ver_costos        -> tokens y USD gastados
+         '-- corre tests y revisa
+```
+
+## Instalacion (cualquier PC)
+
+No hace falta tener Python: el instalador usa **uv**, que lo baja solo.
+
+**Windows** (PowerShell, dentro de esta carpeta):
+```powershell
+powershell -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+**macOS / Linux / WSL:**
+```bash
+bash install.sh
+```
+
+**Desde GitHub** (cuando el repo este publicado; reemplaza `OWNER`):
+```powershell
+irm https://raw.githubusercontent.com/OWNER/agent-orchestator/main/install.ps1 | iex
+```
+```bash
+curl -fsSL https://raw.githubusercontent.com/OWNER/agent-orchestator/main/install.sh | bash
+```
+
+El instalador:
+1. instala `uv` si falta,
+2. instala el programa `agent-orchestator` (entorno aislado, fuera de OneDrive),
+3. corre el asistente `agent-orchestator setup`, que:
+   - te pide la API key de OpenRouter (https://openrouter.ai/keys) y la guarda en `~/.agent-orchestator/.env`,
+   - copia los comandos `/orquestar` y `/costos` a `~/.claude/commands`,
+   - registra el MCP `workers` en Claude Code (sirve en todos tus proyectos),
+   - prueba la conexion con los modelos.
+
+Requisito: **Claude Code** instalado y logueado. Si falta, el asistente te muestra el comando.
+
+## Uso
+
+```powershell
+agent-orchestator demo      # crea ./orq-demo con tests de ejemplo
+cd orq-demo
+claude
+```
+Dentro de Claude Code:
+```
+/orquestar implementa textutils.py para que pasen los tests
+/costos
+```
+En cualquier proyecto: `claude` y despues `/orquestar <pedido>`.
+Sin `/orquestar`, Claude Code trabaja normal.
+
+## Comandos
+
+| Comando | Que hace |
+|---|---|
+| `agent-orchestator setup` | configura todo (repetible; `--nueva-key` para cambiar la key) |
+| `agent-orchestator status` | muestra que esta instalado y que falta |
+| `agent-orchestator test` | prueba la conexion con los modelos |
+| `agent-orchestator costos [N]` | gasto por modelo y ultimas N llamadas |
+| `agent-orchestator demo [carpeta]` | crea un proyecto de prueba |
+| `agent-orchestator uninstall` | quita MCP y comandos (`--borrar-config` borra key y costos) |
+
+Actualizar: volver a correr el instalador. Desinstalar del todo:
+`agent-orchestator uninstall --borrar-config` y `uv tool uninstall agent-orchestator`.
+
+## Configuracion
+
+Archivo `~/.agent-orchestator/.env` (ver `.env.example`):
+
+| Variable | Default | Uso |
+|---|---|---|
+| `MODELO_CODIGO` | `~deepseek/deepseek-flash-latest` | worker de codigo normal |
+| `MODELO_CODIGO_PRO` | `~deepseek/deepseek-pro-latest` | tareas dificiles |
+| `MODELO_ANALISIS` | `~google/gemini-flash-latest` | leer muchos archivos |
+| `MAX_CHARS_CONTEXTO` | `400000` | tope de contexto por llamada |
+
+Cualquier slug de https://openrouter.ai/models sirve. Cambias el archivo y reinicias `claude`.
+
+## Estructura
+
+```
+install.ps1 / install.sh          instaladores de un comando
+pyproject.toml                    paquete Python
+src/agent_orchestator/
+  server.py                       servidor MCP (las 3 herramientas)
+  cli.py                          comando agent-orchestator
+  config.py                       rutas y defaults
+  commands/                       /orquestar y /costos para Claude Code
+  demo/                           proyecto de prueba
+```
+
+## Seguridad
+
+- El worker solo escribe los archivos que Opus le habilita (`archivos_salida`) y siempre dentro del proyecto.
+- La key vive solo en `~/.agent-orchestator/.env`, nunca en el repo.
