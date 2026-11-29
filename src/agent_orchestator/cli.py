@@ -120,6 +120,8 @@ def cmd_setup(args) -> int:
         valores = {**actual, "OPENROUTER_API_KEY": key}
     _escribir_env(valores)
     _ok(f"Guardada en {config.ENV_FILE}")
+    if "MODELO_ANALISIS" in valores:
+        _ok("MODELO_ANALISIS reemplazado por MODELO_LECTURA (barato) y MODELO_ANALISIS_PROFUNDO.")
 
     # 2. comandos /orquestar y /costos
     _paso("2/4 Comandos y subagente de Claude Code")
@@ -195,7 +197,7 @@ def cmd_test(_args=None) -> int:
     from agent_orchestator import server  # import tardio: lee la config ya cargada
 
     ok = True
-    for perfil in ("codigo", "analisis"):
+    for perfil in ("codigo", "lectura", "analisis_profundo"):
         try:
             texto, reg = server._llamar(perfil, "Responde en una sola linea.",
                                         "Deci 'ok' y tu nombre de modelo.", max_tokens=50)
@@ -214,8 +216,11 @@ def cmd_status(_args) -> int:
     print(f"  Config:        {config.ENV_FILE} ({'existe' if config.ENV_FILE.exists() else 'NO existe'})")
     datos = _leer_env(config.ENV_FILE)
     print(f"  API key:       {'configurada' if config.key_valida(datos.get('OPENROUTER_API_KEY')) else 'FALTA'}")
-    for k in ("MODELO_CODIGO", "MODELO_CODIGO_PRO", "MODELO_ANALISIS"):
-        print(f"  {k + ':':<18} {datos.get(k) or config.DEFAULTS[k]}")
+    for k in ("MODELO_CODIGO", "MODELO_CODIGO_PRO", "MODELO_LECTURA", "MODELO_ANALISIS_PROFUNDO"):
+        print(f"  {k + ':':<26} {datos.get(k) or config.DEFAULTS[k]}")
+    if "MODELO_ANALISIS" in datos:
+        _warn("MODELO_ANALISIS ya no se usa (ahora MODELO_LECTURA y MODELO_ANALISIS_PROFUNDO). "
+              "Corre 'agent-orchestator setup' para migrar el .env.")
     cmds = all((CLAUDE_CMDS / n).exists() for n in COMANDOS)
     print(f"  Comandos:      {'instalados' if cmds else 'FALTAN'} ({CLAUDE_CMDS})")
     ags = all((CLAUDE_AGENTS / n).exists() for n in AGENTES)

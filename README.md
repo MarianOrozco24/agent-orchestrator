@@ -7,10 +7,11 @@ Modelos baratos via **OpenRouter** como **workers**: escriben el codigo.
 Vos -> claude (Opus): entiende y PLANIFICA (PLAN.md)
          '-- subagente ejecutor-tareas (Sonnet), una por tarea, en paralelo si se puede
                |-- delegar_codigo    -> DeepSeek Flash (Pro solo tras 2 fallos)
-               |-- delegar_analisis  -> Gemini Flash (mucho contexto)
+               |-- leer_codigo       -> Gemini 3.8 Flash (barato: ubicar, resumir)
                |-- correr_tests      -> corre tests y devuelve solo el resumen
                '-- revision liviana  -> diff --stat + tests (codigo completo solo si hace falta)
          <- reporte corto por tarea; Opus cierra con ver_costos
+       Opus (solo el) -- analisis_profundo -> Gemini Hydrogen, con motivo y tope diario
 ```
 
 ## Documentacion
@@ -85,7 +86,7 @@ Actualizar: volver a correr el instalador. Desinstalar del todo:
 `/costos` (o `agent-orchestator costos`) muestra, ademas del gasto en workers, cuantos tokens de Opus te ahorraste:
 
 - **Salida evitada:** codigo que escribieron los workers en vez de Opus.
-- **Entrada evitada:** archivos que leyo Gemini en vez de Opus (`delegar_analisis`).
+- **Entrada evitada:** archivos que leyeron los workers en vez de Opus (`leer_codigo` / `analisis_profundo`).
 - **Costo de delegar:** lo que Opus si gasto escribiendo la especificacion y leyendo el resultado.
 - **Neto y equivalente en USD** a precio API de Opus (`PRECIO_OPUS_ENTRADA` / `PRECIO_OPUS_SALIDA`), comparado con lo que costaron los workers.
 
@@ -99,9 +100,12 @@ Archivo `~/.agent-orchestator/.env` (ver `.env.example`):
 |---|---|---|
 | `MODELO_CODIGO` | `~deepseek/deepseek-flash-latest` | worker de codigo normal |
 | `MODELO_CODIGO_PRO` | `~deepseek/deepseek-pro-latest` | tareas dificiles |
-| `MODELO_ANALISIS` | `~google/gemini-flash-latest` | leer muchos archivos |
+| `MODELO_LECTURA` | `google/gemini-3.8-flash` | `leer_codigo`: leer y ubicar codigo (barato) |
+| `MODELO_ANALISIS_PROFUNDO` | `google/gemini-4-hydrogen` | `analisis_profundo`: solo Opus, razonamiento analitico |
 | `MAX_CHARS_CONTEXTO` | `400000` | tope de contexto por llamada |
 | `MAX_TOKENS_SALIDA` | `32000` | tope de salida por llamada (si el modelo no lo acepta, reintenta con 16000) |
+| `MAX_TOKENS_LECTURA` / `MAX_TOKENS_ANALISIS` | `4000` / `8000` | tope de salida de cada herramienta de lectura |
+| `MAX_USD_ANALISIS_DIA` | `1` | tope diario en USD de `analisis_profundo` (`0` = sin tope) |
 | `PERMITIR_PRO` | `true` | `false` = nunca usar el modelo pro |
 | `PRECIO_OPUS_ENTRADA` / `PRECIO_OPUS_SALIDA` | `4` / `20` | USD por millon de tokens de Opus, para calcular el ahorro |
 
@@ -113,7 +117,7 @@ Cualquier slug de https://openrouter.ai/models sirve. Cambias el archivo y reini
 install.ps1 / install.sh          instaladores de un comando
 pyproject.toml                    paquete Python
 src/agent_orchestator/
-  server.py                       servidor MCP (las 3 herramientas)
+  server.py                       servidor MCP (herramientas MCP)
   cli.py                          comando agent-orchestator
   config.py                       rutas y defaults
   commands/                       /orquestar y /costos para Claude Code

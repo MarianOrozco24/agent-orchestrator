@@ -14,9 +14,15 @@ PKG_DIR = Path(__file__).resolve().parent
 DEFAULTS = {
     "MODELO_CODIGO": "~deepseek/deepseek-flash-latest",
     "MODELO_CODIGO_PRO": "~deepseek/deepseek-pro-latest",
-    "MODELO_ANALISIS": "~google/gemini-flash-latest",
+    # Slugs fijos (sin "-latest"): un alias puede pasar solo a un modelo mas caro.
+    "MODELO_LECTURA": "google/gemini-3.8-flash",
+    "MODELO_ANALISIS_PROFUNDO": "google/gemini-4-hydrogen",
     "MAX_CHARS_CONTEXTO": "400000",
     "MAX_TOKENS_SALIDA": "32000",
+    "MAX_TOKENS_LECTURA": "4000",
+    "MAX_TOKENS_ANALISIS": "8000",
+    # Tope diario (USD) de analisis_profundo. 0 = sin tope.
+    "MAX_USD_ANALISIS_DIA": "1",
     "PERMITIR_PRO": "true",
     # Precio API de Claude Opus 5.5 (USD por millon de tokens), para calcular el ahorro
     "PRECIO_OPUS_ENTRADA": "4",
@@ -27,16 +33,25 @@ ENV_TEMPLATE = """# Configuracion de agent-orchestator
 # API key de OpenRouter (https://openrouter.ai/keys)
 OPENROUTER_API_KEY={key}
 
-# Modelos (slugs de https://openrouter.ai/models). Los "~...-latest" apuntan siempre a la ultima version.
+# Modelos (slugs de https://openrouter.ai/models). Usa slugs fijos: los "~...-latest" cambian solos.
 MODELO_CODIGO={MODELO_CODIGO}
 MODELO_CODIGO_PRO={MODELO_CODIGO_PRO}
-MODELO_ANALISIS={MODELO_ANALISIS}
+# Lectura de codigo (barato): estructura, ubicar cosas, resumir. Herramienta leer_codigo.
+MODELO_LECTURA={MODELO_LECTURA}
+# Analisis profundo (caro). Solo lo usa Opus con analisis_profundo cuando hace falta razonar.
+MODELO_ANALISIS_PROFUNDO={MODELO_ANALISIS_PROFUNDO}
 
 # Tope de caracteres de contexto por llamada a un worker
 MAX_CHARS_CONTEXTO={MAX_CHARS_CONTEXTO}
 
 # Tope de tokens de salida por llamada (si se corta, la llamada se paga igual y no sirve)
 MAX_TOKENS_SALIDA={MAX_TOKENS_SALIDA}
+# Topes de salida de leer_codigo y analisis_profundo
+MAX_TOKENS_LECTURA={MAX_TOKENS_LECTURA}
+MAX_TOKENS_ANALISIS={MAX_TOKENS_ANALISIS}
+
+# Tope diario en USD para analisis_profundo (0 = sin tope)
+MAX_USD_ANALISIS_DIA={MAX_USD_ANALISIS_DIA}
 
 # Modelo pro: solo se usa tras 2 intentos fallidos con flash. false = nunca.
 PERMITIR_PRO={PERMITIR_PRO}

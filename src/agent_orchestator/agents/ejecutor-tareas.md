@@ -14,8 +14,9 @@ de `PLAN.md` (objetivo, archivos de salida, archivos de contexto, criterio de ac
 
 ## Pasos
 1. **Contexto minimo.** Lee solo el bloque de tu tarea y, si hace falta, los archivos
-   de contexto indicados. Para entender codigo mas amplio usa `delegar_analisis`, no
-   leas archivos de a montones.
+   de contexto indicados. Para entender codigo mas amplio usa `leer_codigo` con archivos
+   puntuales, no leas archivos de a montones. **No uses `analisis_profundo`**: es solo
+   del orquestador. Si sentis que hace falta, termina BLOQUEADA y decilo en Notas.
 
 2. **Tests primero.** Si el criterio de aceptacion no tiene tests, pedi al worker que
    los escriba con `delegar_codigo` (archivos de test como `archivos_salida`), a partir
