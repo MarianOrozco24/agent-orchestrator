@@ -4,7 +4,9 @@ Claude Code (Opus) es el orquestador. Este servidor le da herramientas para
 delegar trabajo a modelos baratos via OpenRouter:
 
 - delegar_codigo:   un worker (DeepSeek) escribe/modifica archivos concretos.
-- delegar_analisis: un worker de mucho contexto (Gemini) lee archivos y responde.
+- leer_codigo:      un worker barato (Gemini Flash) lee archivos y responde (ubicar, resumir).
+- analisis_profundo: un modelo analitico caro (Gemini Hydrogen). Solo para Opus, con motivo
+                    y tope diario en USD.
 - ver_costos:       resumen de tokens y costo de lo delegado.
 """
 from __future__ import annotations
@@ -29,10 +31,15 @@ config.cargar()
 MODELOS = {
     "codigo": config.get("MODELO_CODIGO"),
     "codigo_pro": config.get("MODELO_CODIGO_PRO"),
-    "analisis": config.get("MODELO_ANALISIS"),
+    "lectura": config.get("MODELO_LECTURA"),
+    "analisis_profundo": config.get("MODELO_ANALISIS_PROFUNDO"),
 }
+PERFILES_LECTURA = ("analisis", "lectura", "analisis_profundo")  # "analisis" = registros viejos
 MAX_CHARS_CONTEXTO = int(config.get("MAX_CHARS_CONTEXTO"))
 MAX_TOKENS_SALIDA = int(config.get("MAX_TOKENS_SALIDA"))
+MAX_TOKENS_LECTURA = int(config.get("MAX_TOKENS_LECTURA"))
+MAX_TOKENS_ANALISIS = int(config.get("MAX_TOKENS_ANALISIS"))
+MAX_USD_ANALISIS_DIA = float(config.get("MAX_USD_ANALISIS_DIA") or 0)
 PERMITIR_PRO = config.get("PERMITIR_PRO").strip().lower() in ("1", "true", "si", "yes")
 INTENTOS_FLASH_ANTES_DE_PRO = 2
 _intentos: dict[tuple, int] = {}  # (raiz, archivos_salida) -> llamadas con flash
@@ -55,7 +62,9 @@ def _get_cliente() -> OpenAI:
         _cliente = OpenAI(
             base_url="https://openrouter.ai/api/v1",
             api_key=key,
-            default_headers={"X-Title": "agent-orchestator"},
+            # HTTP-Referer + X-Title: asi OpenRouter muestra la app en los logs (no "Unknown")
+            default_headers={"HTTP-Referer": "https://github.com/agent-orchestator",
+                             "X-Title": "agent-orchestator"},
         )
     return _cliente
 
@@ -132,7 +141,7 @@ def _ahorro_neto(r: dict) -> tuple[int, int]:
                 r["opus_in_evitado"] - r["opus_in_extra"])
     if r.get("perfil", "").startswith("codigo"):
         return (r.get("tokens_salida") or 0, 0)
-    if r.get("perfil") == "analisis":
+    if r.get("perfil") in PERFILES_LECTURA:
         return (0, r.get("tokens_entrada") or 0)
     return (0, 0)
 
@@ -345,25 +354,9 @@ def delegar_codigo(
     return resultado.replace("{COSTO}", _costo_txt(reg), 1)
 
 
-@mcp.tool()
-def delegar_analisis(
-    raiz_proyecto: str,
-    pregunta: str,
-    archivos: list[str] | None = None,
-    patrones_glob: list[str] | None = None,
-) -> str:
-    """Delega a un modelo de mucho contexto (Gemini) leer muchos archivos y responder.
-
-    Usalo para entender una base de codigo grande, buscar donde se hace algo,
-    resumir modulos o revisar consistencia, sin gastar contexto del orquestador.
-
-    Args:
-        raiz_proyecto: ruta ABSOLUTA de la carpeta del proyecto.
-        pregunta: que queres saber; pedi la respuesta con rutas y nombres concretos.
-        archivos: rutas relativas puntuales.
-        patrones_glob: patrones relativos, ej. ["src/**/*.py", "models/**/*.sql"].
-    """
-    raiz = _raiz(raiz_proyecto)
+def _juntar_archivos(raiz: Path, archivos: list[str] | None,
+                     patrones_glob: list[str] | None) -> tuple[list[str], list[str]]:
+    """Lee archivos puntuales y patrones glob. Devuelve (bloques, omitidos)."""
     rutas: list[str] = list(archivos or [])
     for patron in patrones_glob or []:
         for p in sorted(globmod.glob(str(raiz / patron), recursive=True)):
@@ -385,25 +378,112 @@ def delegar_analisis(
             continue
         total += len(c)
         bloques.append(_bloque(rel, c))
+    return bloques, omitidos
 
+
+def _gasto_hoy(perfil: str) -> float:
+    """USD gastados hoy (UTC) en un perfil, segun el log de costos."""
+    if not LOG_COSTOS.exists():
+        return 0.0
+    hoy = datetime.now(timezone.utc).date().isoformat()
+    total = 0.0
+    for linea in LOG_COSTOS.read_text(encoding="utf-8").splitlines():
+        try:
+            r = json.loads(linea)
+        except ValueError:
+            continue
+        if r.get("perfil") == perfil and str(r.get("fecha", "")).startswith(hoy):
+            total += r.get("costo_usd") or 0.0
+    return total
+
+
+def _consultar(perfil: str, system: str, raiz_proyecto: str, pregunta: str,
+               archivos: list[str] | None, patrones_glob: list[str] | None,
+               max_tokens: int, extra_spec: str = "") -> str:
+    raiz = _raiz(raiz_proyecto)
+    bloques, omitidos = _juntar_archivos(raiz, archivos, patrones_glob)
     if not bloques:
         return "ERROR: no se pudo leer ningun archivo (revisa rutas/patrones)."
-
-    system = (
-        "Sos un analista de codigo. Responde la pregunta usando SOLO los archivos dados. "
-        "Se concreto: cita rutas, funciones y lineas relevantes. Si algo no esta en los "
-        "archivos, decilo. Respuesta breve y estructurada."
-    )
     user = f"# Pregunta\n{pregunta}\n\n# Archivos\n" + "\n".join(bloques)
-    texto, reg = _llamar("analisis", system, user)
+    texto, reg = _llamar(perfil, system, user, max_tokens=max_tokens)
     if reg["cortada"]:
         texto += "\n\n[RESPUESTA CORTADA por el tope de tokens: hace una pregunta mas acotada]"
     extra = f"\n(Omitidos: {', '.join(omitidos[:20])})" if omitidos else ""
-    spec = pregunta + json.dumps([archivos, patrones_glob, raiz_proyecto])
+    spec = pregunta + extra_spec + json.dumps([archivos, patrones_glob, raiz_proyecto])
     cuerpo = f"archivos leidos={len(bloques)}{extra}\n\n{texto}"
     _registrar(reg, evitado_in=_est("".join(bloques)),
                extra_out=_est(spec), extra_in=_est(cuerpo) + 40)
     return f"{_costo_txt(reg)} | {cuerpo}"
+
+
+@mcp.tool()
+def leer_codigo(
+    raiz_proyecto: str,
+    pregunta: str,
+    archivos: list[str] | None = None,
+    patrones_glob: list[str] | None = None,
+) -> str:
+    """Un worker BARATO (Gemini Flash) lee archivos y responde. Es la herramienta por
+    defecto para entender codigo sin gastar contexto propio.
+
+    Usalo para: ver la estructura, ubicar donde se hace algo, resumir modulos, listar
+    funciones/dependencias, sacar datos concretos de archivos.
+
+    Args:
+        raiz_proyecto: ruta ABSOLUTA de la carpeta del proyecto.
+        pregunta: que queres saber; pedi la respuesta con rutas y nombres concretos.
+        archivos: rutas relativas puntuales (preferilas a los globs amplios).
+        patrones_glob: patrones relativos, ej. ["src/**/*.py", "models/**/*.sql"].
+    """
+    system = (
+        "Sos un lector de codigo. Responde la pregunta usando SOLO los archivos dados. "
+        "Cita rutas, funciones y lineas. Si algo no esta en los archivos, decilo. "
+        "Respuesta breve: maximo 30 lineas, sin repetir codigo salvo fragmentos cortos."
+    )
+    return _consultar("lectura", system, raiz_proyecto, pregunta, archivos, patrones_glob,
+                      MAX_TOKENS_LECTURA)
+
+
+@mcp.tool()
+def analisis_profundo(
+    raiz_proyecto: str,
+    pregunta: str,
+    motivo: str,
+    archivos: list[str] | None = None,
+    patrones_glob: list[str] | None = None,
+) -> str:
+    """Modelo analitico CARO (Gemini Hydrogen, ~2x leer_codigo). SOLO para el orquestador
+    (Opus) y solo cuando la tarea necesita razonamiento analitico fuerte que no conviene
+    hacer vos:
+      - diagnosticar un bug dificil o un fallo que ya resistio 2 intentos,
+      - auditar consistencia o impacto de un cambio entre muchos modulos,
+      - comparar enfoques/arquitecturas con evidencia del codigo,
+      - analizar datos, metricas o logs grandes y sacar conclusiones.
+    NUNCA para ubicar codigo, resumir, listar o entender la estructura: eso es leer_codigo.
+    Pasale solo los archivos necesarios (no carpetas enteras). Tiene tope diario en USD.
+
+    Args:
+        raiz_proyecto: ruta ABSOLUTA de la carpeta del proyecto.
+        pregunta: el problema analitico concreto y que forma de respuesta esperas.
+        motivo: en 1 linea, por que leer_codigo o tu propio razonamiento no alcanzan.
+        archivos: rutas relativas puntuales.
+        patrones_glob: patrones relativos acotados.
+    """
+    if len(motivo.strip()) < 15:
+        return "ERROR: falta un motivo concreto (1 linea) de por que hace falta analisis profundo."
+    if MAX_USD_ANALISIS_DIA > 0:
+        gastado = _gasto_hoy("analisis_profundo")
+        if gastado >= MAX_USD_ANALISIS_DIA:
+            return (f"BLOQUEADO: analisis_profundo ya gasto USD {gastado:.3f} hoy "
+                    f"(tope MAX_USD_ANALISIS_DIA={MAX_USD_ANALISIS_DIA}). Usa leer_codigo "
+                    "o razona vos; si hace falta, pedile al usuario que suba el tope.")
+    system = (
+        "Sos un analista senior. Resolve el problema usando SOLO los archivos dados. "
+        "Razona con evidencia: cita rutas, funciones y lineas. Distingui hechos de "
+        "supuestos. Termina con una conclusion accionable. Sin relleno."
+    )
+    return _consultar("analisis_profundo", system, raiz_proyecto, pregunta, archivos,
+                      patrones_glob, MAX_TOKENS_ANALISIS, extra_spec=motivo)
 
 
 @mcp.tool()
@@ -507,6 +587,16 @@ def ver_costos(ultimos: int = 10) -> str:
         )
     gasto = sum(m["usd"] for m in por_modelo.values())
     lineas.append(f"TOTAL workers: USD {gasto:.4f}")
+
+    por_perfil = defaultdict(lambda: [0, 0.0])
+    for r in regs:
+        por_perfil[r.get("perfil", "?")][0] += 1
+        por_perfil[r.get("perfil", "?")][1] += r.get("costo_usd") or 0.0
+    lineas.append("Por herramienta: " + ", ".join(
+        f"{p} {n} llamadas USD {u:.4f}" for p, (n, u) in sorted(por_perfil.items())))
+    if MAX_USD_ANALISIS_DIA > 0:
+        lineas.append(f"analisis_profundo hoy: USD {_gasto_hoy('analisis_profundo'):.4f} "
+                      f"de {MAX_USD_ANALISIS_DIA} de tope")
 
     # --- ahorro de Claude ---
     ev_out = sum(r.get("opus_out_evitado", _ahorro_neto(r)[0]) for r in regs)

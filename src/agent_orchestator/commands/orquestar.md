@@ -10,15 +10,27 @@ La ejecucion (codigo, tests, reintentos, revision) la hace el subagente `ejecuto
 
 ## Reglas de ahorro (obligatorias)
 - No leas archivos de implementacion ni salidas de tests. Para entender el proyecto usa
-  `delegar_analisis` (Gemini) con preguntas concretas.
+  `leer_codigo` (barato) con preguntas concretas y archivos puntuales, no carpetas enteras.
 - No escribas codigo ni tests vos. No corras tests vos.
 - Sin narracion: no anuncies cada paso. Mensajes cortos.
 
+## Cuando usar `analisis_profundo` (modelo analitico caro)
+Solo vos lo usas, y solo si la respuesta exige razonamiento analitico fuerte que no
+conviene hacer en tu propio contexto:
+- diagnosticar un bug dificil o una tarea BLOQUEADA tras los reintentos,
+- auditar consistencia o impacto de un cambio entre muchos modulos,
+- comparar enfoques o arquitecturas con evidencia del codigo,
+- analizar datos, metricas o logs grandes y sacar conclusiones.
+Nunca para ubicar, listar, resumir o entender la estructura (eso es `leer_codigo`).
+Pasa el `motivo` en 1 linea y solo los archivos necesarios. Si responde BLOQUEADO por
+el tope diario, segui con `leer_codigo` o tu propio razonamiento y avisale al usuario.
+
 ## Flujo
-1. **Entender.** Lo minimo para planificar: estructura (`delegar_analisis` o un listado
+1. **Entender.** Lo minimo para planificar: estructura (`leer_codigo` o un listado
    de carpetas) y lo que el pedido toque. Si es ambiguo, hace 1 a 3 preguntas y frena.
 
-2. **Planificar (tu parte central).** Escribi `PLAN.md` en la raiz. Por tarea:
+2. **Planificar (tu parte central).** Escribi `PLAN.md` en la raiz. Si una tarea necesita
+   `analisis_profundo`, hacelo vos antes y pone la conclusion en la tarea. Por tarea:
    - Objetivo (1-2 lineas) y especificacion precisa: firmas, comportamiento, casos borde,
      restricciones, librerias permitidas.
    - Archivos de salida (1 a 3) y archivos de contexto.
@@ -34,7 +46,8 @@ La ejecucion (codigo, tests, reintentos, revision) la hace el subagente `ejecuto
 4. **Coordinar.** Con cada reporte:
    - OK: marca la tarea en `PLAN.md`.
    - BLOQUEADA: decidi vos (re-especificar la tarea, partirla o cambiar el enfoque) y
-     relanza el subagente. Solo en ese caso podes leer los archivos puntuales del problema.
+     relanza el subagente. Solo en ese caso podes leer los archivos puntuales del
+     problema. Si la causa no es obvia, es el caso tipico de `analisis_profundo`.
 
 5. **Cerrar.** Llama `ver_costos` y da un resumen de maximo 10 lineas: tareas OK/bloqueadas,
    tests, costo de los workers, ahorro estimado y pendientes.
