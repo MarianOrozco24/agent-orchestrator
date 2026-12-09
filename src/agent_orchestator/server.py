@@ -238,31 +238,92 @@ Reglas estrictas:
 <2-5 lineas: supuestos, dudas o cosas que el orquestador deberia revisar>"""
 
 
+_PATRON_TAREA_PLAN = re.compile(r"^##\s*Tarea\s+(\S+?)\s*[:.\-]", re.I | re.M)
+
+
+def _lista_rutas(valor: str) -> list[str]:
+    valor = valor.strip()
+    if valor in ("", "-", "ninguno", "ninguna"):
+        return []
+    return [_norm(x.strip().strip("`")) for x in valor.split(",") if x.strip().strip("`")]
+
+
+def tarea_desde_plan(raiz: Path, numero: str) -> tuple[str, list[str], list[str]]:
+    """Saca de PLAN.md el bloque '## Tarea N: ...' -> (especificacion, salida, contexto)."""
+    plan = raiz / "PLAN.md"
+    if not plan.is_file():
+        raise ValueError(f"No existe {plan}")
+    texto = _leer(plan).replace("\r\n", "\n")
+    numero = str(numero).strip().lstrip("#")
+    encabezados = list(_PATRON_TAREA_PLAN.finditer(texto))
+    for i, m in enumerate(encabezados):
+        if m.group(1) != numero:
+            continue
+        fin = encabezados[i + 1].start() if i + 1 < len(encabezados) else len(texto)
+        # cortar tambien en el proximo encabezado de nivel 1-2 que no sea una tarea
+        otro = re.search(r"^#{1,2}\s", texto[m.end():fin], re.M)
+        if otro:
+            fin = m.end() + otro.start()
+        bloque = texto[m.start():fin].strip()
+        salida, contexto, spec = [], [], []
+        for linea in bloque.splitlines():
+            etiqueta = re.match(r"^\s*[-*]?\s*\**(Salida|Contexto|Depende)\**\s*:\s*\**\s*(.*)$",
+                                linea, re.I)
+            if etiqueta and etiqueta.group(1).lower() == "salida":
+                salida = _lista_rutas(etiqueta.group(2))
+            elif etiqueta and etiqueta.group(1).lower() == "contexto":
+                contexto = _lista_rutas(etiqueta.group(2))
+            elif not etiqueta:
+                spec.append(linea)
+        if not salida:
+            raise ValueError(f"La Tarea {numero} de PLAN.md no tiene linea 'Salida: ...'")
+        return "\n".join(spec).strip(), salida, contexto
+    raise ValueError(f"No encontre '## Tarea {numero}:' en PLAN.md")
+
+
 # ---------------------------------------------------------------- herramientas
 @mcp.tool()
 def delegar_codigo(
     raiz_proyecto: str,
-    tarea: str,
-    archivos_salida: list[str],
+    tarea: str = "",
+    archivos_salida: list[str] | None = None,
     archivos_contexto: list[str] | None = None,
     dificultad: str = "normal",
+    tarea_plan: str | None = None,
 ) -> str:
     """Delega a un modelo barato (DeepSeek) escribir o modificar archivos de codigo.
 
+    Forma preferida (no reescribas la especificacion): tarea_plan="3". El servidor lee de
+    PLAN.md el bloque '## Tarea 3: ...' con sus lineas 'Salida:' y 'Contexto:'.
+
     Args:
         raiz_proyecto: ruta ABSOLUTA de la carpeta del proyecto (tu directorio de trabajo).
-        tarea: especificacion autosuficiente: que hacer, firmas, comportamiento esperado,
-            restricciones, casos borde y, si es un reintento, el error exacto de los tests.
-        archivos_salida: rutas relativas que el worker puede crear/reescribir (las unicas que se escriben).
-        archivos_contexto: rutas relativas de solo lectura que el worker necesita ver (tests, interfaces, etc).
+        tarea: con tarea_plan, solo lo que se agrega (ej. el error exacto de los tests en un
+            reintento). Sin tarea_plan: especificacion autosuficiente.
+        archivos_salida: rutas relativas que el worker puede crear/reescribir. Con tarea_plan
+            se toman de 'Salida:' si se omiten.
+        archivos_contexto: rutas relativas de solo lectura. Con tarea_plan se toman de
+            'Contexto:' si se omiten.
         dificultad: "normal" (flash, muy barato) o "alta" (pro, ~8x mas caro). "alta" solo se
             acepta despues de 2 intentos fallidos con flash sobre los mismos archivos_salida;
             antes de eso se usa flash igual. Puede estar deshabilitado con PERMITIR_PRO=false.
+        tarea_plan: numero de tarea de PLAN.md.
 
-    Devuelve un resumen: archivos escritos, notas del worker y costo. No devuelve el codigo:
-    revisalo leyendo los archivos o con git diff.
+    Devuelve un resumen: archivos escritos, notas del worker y costo. No devuelve el codigo.
     """
     raiz = _raiz(raiz_proyecto)
+    tarea_claude = tarea  # lo que Claude escribio de verdad en esta llamada
+    if tarea_plan:
+        try:
+            spec_plan, salida_plan, contexto_plan = tarea_desde_plan(raiz, tarea_plan)
+        except ValueError as e:
+            return f"ERROR PLAN.md: {e}"
+        archivos_salida = archivos_salida or salida_plan
+        archivos_contexto = archivos_contexto if archivos_contexto is not None else contexto_plan
+        tarea = spec_plan + (f"\n\n# Correccion pedida (reintento)\n{tarea}" if tarea.strip() else "")
+    archivos_salida = archivos_salida or []
+    if not tarea.strip():
+        return "ERROR: falta `tarea` o `tarea_plan`."
     clave = (str(raiz), tuple(sorted(_norm(r) for r in archivos_salida)))
     previos = _intentos.get(clave, 0)
     aviso_pro = ""
@@ -304,7 +365,8 @@ def delegar_codigo(
     texto, reg = _llamar(perfil, SYSTEM_CODIGO, "\n".join(partes))
     archivos, notas = parsear_archivos(texto)
     # Lo que Opus escribio para delegar (argumentos de la herramienta)
-    spec = tarea + json.dumps([archivos_salida, archivos_contexto, raiz_proyecto, dificultad])
+    spec = tarea_claude + json.dumps([tarea_plan, raiz_proyecto, dificultad] if tarea_plan else
+                                     [archivos_salida, archivos_contexto, raiz_proyecto, dificultad])
 
     if not archivos:
         if reg["cortada"]:
@@ -614,7 +676,8 @@ def ver_costos(ultimos: int = 10) -> str:
         f"- NETO: {neto_out:,} tok de salida y {neto_in:,} de entrada",
         f"- Equivalente a precio API de Opus: USD {usd_opus:.4f}  vs  workers USD {gasto:.4f}"
         f"  ->  ahorro neto USD {usd_opus - gasto:.4f}",
-        "  (estimado: ~4 caracteres por token; no incluye lo que Opus lee al revisar el codigo)",
+        "  (estimado: ~4 caracteres por token. NO incluye los tokens propios de Claude:",
+        "   el contexto del orquestador y de cada subagente. Medilo con /cost en Claude Code)",
     ]
     lineas.append(f"\nUltimas {min(ultimos, len(regs))}:")
     for r in regs[-ultimos:]:
